@@ -37,9 +37,20 @@ set(SOURCES "audio/audio_codec.cc"
             "device_state_machine.cc"
             "assets.cc"
             "main.cc"
+
+            "boards/AI_CAM/ai_cam_board.cc"
+            "boards/AI_CAM/drivers/i2c_bus.cc"
+            "boards/AI_CAM/drivers/sdcard.cc"
+            "boards/AI_CAM/ui/ui_main.cc"
+            "boards/AI_CAM/services/system_switch.cc"
+
+            
             )
 
-set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "protocols")
+set(INCLUDE_DIRS "." "display" "display/lvgl_display" "display/lvgl_display/jpg" "audio" "audio/demuxer" "protocols""boards/AI_CAM"
+    "boards/AI_CAM/drivers"
+    "boards/AI_CAM/ui"
+    "boards/AI_CAM/services")
 
 # Add board common files
 list(APPEND SOURCES

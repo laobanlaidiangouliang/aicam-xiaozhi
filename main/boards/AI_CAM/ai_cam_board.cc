@@ -8,6 +8,13 @@
 #include "i2c_device.h"
 #include "esp32_camera.h"
 
+#include "drivers/i2c_bus.h"
+#include "drivers/sdcard.h"
+#include "drivers/camera_photo.h"
+#include "drivers/audio_player.h"
+#include "services/system_switch.h"
+#include "ui/ui_main.h"
+
 #include <esp_log.h>
 #include <esp_lcd_panel_vendor.h>
 #include <driver/i2c_master.h>
@@ -19,12 +26,33 @@
 
 #define TAG "AI_CAM_BOARD"
 
+
 class AI_CAM_BOARD : public WifiBoard {
 private:
     i2c_master_bus_handle_t codec_i2c_bus_;
     Button boot_button_;
     LcdDisplay* display_;
     Esp32Camera* camera_;
+
+    // 1. 新增：初始化你的硬件驱动
+    void InitializeDrivers() {
+        // 初始化SD卡
+        // sdcard_init();
+        // 初始化所有I2C设备
+        i2c_devices_init();
+        // 初始化拍照服务依赖
+        // camera_photo_init(camera_);
+        // 初始化音频播放器（复用原生的音频Codec）
+        // audio_player_init(GetAudioCodec());
+    }
+
+    // 2. 新增：初始化你的UI和模式切换
+    void InitializeCustomUI() {
+        // 初始化模式切换
+        system_switch_init();
+        // 启动自定义UI主界面
+        ui_main_init(display_);
+    }
 
     void InitializeI2c() {
         // Initialize I2C peripheral
@@ -180,7 +208,6 @@ private:
         
     }
 
-
 public:
     AI_CAM_BOARD() : boot_button_(BOOT_BUTTON_GPIO) {
       
@@ -191,8 +218,20 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeCamera();
+        // 再跑你的新增驱动和UI
+        InitializeDrivers();
+        InitializeCustomUI();
 
         GetBacklight()->SetBrightness(100);
+        
+        }
+
+    // 新增：重写Board类的主循环，跑你的UI和服务
+    void Run()  {
+
+        // 再跑你的UI和业务逻辑
+        ui_main_loop();
+        system_switch_loop();
     }
 
     virtual AudioCodec* GetAudioCodec() override {
