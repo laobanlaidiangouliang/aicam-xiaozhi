@@ -12,7 +12,10 @@ typedef enum
 } AppUIMode;
 
 // 初始化主界面
-void ui_main_init(LcdDisplay *disp);
+void ui_main_init(void);
+
+// 切到自定义主屏
+void enter_ui_main(void);
 
 // UI 循环（放在板级 Run() 里轮询）
 void ui_main_loop(void);
@@ -27,3 +30,13 @@ AppUIMode ui_get_mode(void);
 void ui_set_visible(bool en);
 
 bool ui_is_visible(void);
+
+// 切换到自定义主屏幕
+void ui_load_main_screen(void);
+
+// 设置原生小智UI所在的屏幕（供ai_cam_board调用）
+void ui_set_native_screen(lv_obj_t *scr);
+
+// 拍照预览界面
+void ui_photo_screen_show(void);
+void ui_photo_screen_hide(void);

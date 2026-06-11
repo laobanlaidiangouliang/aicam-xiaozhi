@@ -17,6 +17,11 @@
 #include <arpa/inet.h>
 #include <font_awesome.h>
 
+// ========== 新增：引入你的UI头文件 ==========
+#include "boards/AI_CAM/ui/ui_main.h"
+#include "boards/AI_CAM/services/system_switch.h"
+
+
 #define TAG "Application"
 
 
@@ -64,7 +69,14 @@ void Application::Initialize() {
 
     // Setup the display
     auto display = board.GetDisplay();
+
+    // ========== 初始化UI ==========
+    ui_main_init();
+
     display->SetupUI();
+
+    // enter_ui_main();
+
     // Print board name/version info
     display->SetChatMessage("system", SystemInfo::GetUserAgent().c_str());
 
@@ -294,6 +306,11 @@ void Application::HandleNetworkDisconnectedEvent() {
     // Update the status bar immediately to show the network state
     auto display = Board::GetInstance().GetDisplay();
     display->UpdateStatusBar(true);
+
+    // ========== SD卡/服务启动 ==========
+    // start_api_server();
+    // sync_ntp_time_to_rtc();
+
 }
 
 void Application::HandleActivationDoneEvent() {

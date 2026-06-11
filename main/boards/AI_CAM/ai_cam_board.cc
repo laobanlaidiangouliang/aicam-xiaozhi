@@ -22,37 +22,72 @@
 #include <esp_lcd_touch_ft5x06.h>
 #include <esp_lvgl_port.h>
 #include <lvgl.h>
-
+#include "ui/ui_main.h"
 
 #define TAG "AI_CAM_BOARD"
+
+
+class CustomLcdDisplay : public SpiLcdDisplay  {
+public:
+    CustomLcdDisplay(esp_lcd_panel_io_handle_t io_handle,
+                    esp_lcd_panel_handle_t panel_handle,
+                    int width,
+                    int height,
+                    int offset_x,
+                    int offset_y,
+                    bool mirror_x,
+                    bool mirror_y,
+                    bool swap_xy)
+        : SpiLcdDisplay(io_handle, panel_handle, width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy) {}
+
+    // 重写 SetupUI，将原生UI和自定义UI放在两个独立的LVGL屏幕上
+    void SetupUI() override {
+        DisplayLockGuard lock(this);
+
+        // 1. 获取 ui_main_init() 已创建并加载的自定义屏幕
+        lv_obj_t *custom_scr = lv_screen_active();  // 即 g_main_scr
+
+        // 2. 创建新的默认屏幕，将原生UI建在上面
+        lv_obj_t *default_scr = lv_obj_create(NULL);
+        lv_scr_load(default_scr);
+
+        // 3. 构建小智原生UI（此时 lv_screen_active() = default_scr）
+        SpiLcdDisplay::SetupUI();
+
+        // 4. 在原生屏幕上添加"返回"按钮（左上角），用于返回自定义主菜单
+        lv_obj_t *back_btn = lv_btn_create(lv_screen_active());
+        lv_obj_set_size(back_btn, 64, 40);
+        lv_obj_align(back_btn, LV_ALIGN_TOP_LEFT, 8, 8);
+        lv_obj_set_style_radius(back_btn, 6, 0);
+        lv_obj_set_style_bg_color(back_btn, lv_color_hex(0x333333), 0);
+        lv_obj_set_style_bg_opa(back_btn, LV_OPA_70, 0);
+        lv_obj_add_event_cb(back_btn, [](lv_event_t *e) {
+            if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+                ui_set_visible(true);
+            }
+        }, LV_EVENT_ALL, NULL);
+
+        lv_obj_t *back_label = lv_label_create(back_btn);
+        lv_label_set_text(back_label, "<");
+        lv_obj_center(back_label);
+        lv_obj_set_style_text_color(back_label, lv_color_white(), 0);
+
+        // 5. 切回自定义屏幕（覆盖原生UI，上电默认显示自定义主菜单）
+        lv_scr_load(custom_scr);
+
+        // 6. 保存原生屏幕引用，供模式切换时使用
+        ui_set_native_screen(default_scr);
+    }
+};
+
 
 
 class AI_CAM_BOARD : public WifiBoard {
 private:
     i2c_master_bus_handle_t codec_i2c_bus_;
     Button boot_button_;
-    LcdDisplay* display_;
+    CustomLcdDisplay* display_;
     Esp32Camera* camera_;
-
-    // 1. 新增：初始化你的硬件驱动
-    void InitializeDrivers() {
-        // 初始化SD卡
-        // sdcard_init();
-        // 初始化所有I2C设备
-        i2c_devices_init();
-        // 初始化拍照服务依赖
-        // camera_photo_init(camera_);
-        // 初始化音频播放器（复用原生的音频Codec）
-        // audio_player_init(GetAudioCodec());
-    }
-
-    // 2. 新增：初始化你的UI和模式切换
-    void InitializeCustomUI() {
-        // 初始化模式切换
-        system_switch_init();
-        // 启动自定义UI主界面
-        ui_main_init(display_);
-    }
 
     void InitializeI2c() {
         // Initialize I2C peripheral
@@ -89,7 +124,9 @@ private:
                 EnterWifiConfigMode();
                 return;
             }
+
             app.ToggleChatState();
+
         });
     }
 
@@ -122,7 +159,7 @@ private:
         esp_lcd_panel_invert_color(panel, true);
         esp_lcd_panel_swap_xy(panel, DISPLAY_SWAP_XY);
         esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
-        display_ = new SpiLcdDisplay(panel_io, panel,
+        display_ = new CustomLcdDisplay(panel_io, panel,
                                     DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
@@ -209,7 +246,7 @@ private:
     }
 
 public:
-    AI_CAM_BOARD() : boot_button_(BOOT_BUTTON_GPIO) {
+    AI_CAM_BOARD() : boot_button_(BOOT_BUTTON_GPIO), display_(nullptr){
       
 
         InitializeI2c();
@@ -218,21 +255,20 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeCamera();
-        // 再跑你的新增驱动和UI
-        InitializeDrivers();
-        InitializeCustomUI();
+        // 翻转+镜像摄像头画面（硬件安装方向导致画面颠倒且左右镜像）
+        if (camera_) {
+            camera_->SetVFlip(true);
+            // camera_->SetHMirror(true);
+        }
+        // 初始化SD卡（拍照存储用）
+        esp_err_t sd_ret = sdcard_init();
+        if (sd_ret != ESP_OK) {
+            ESP_LOGE(TAG, "SD卡初始化失败 (err=0x%x)，拍照存储将不可用", sd_ret);
+        }
 
         GetBacklight()->SetBrightness(100);
         
         }
-
-    // 新增：重写Board类的主循环，跑你的UI和服务
-    void Run()  {
-
-        // 再跑你的UI和业务逻辑
-        ui_main_loop();
-        system_switch_loop();
-    }
 
     virtual AudioCodec* GetAudioCodec() override {
         static Es8311AudioCodec audio_codec(
