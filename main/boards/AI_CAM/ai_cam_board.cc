@@ -10,7 +10,6 @@
 
 #include "drivers/i2c_bus.h"
 #include "drivers/sdcard.h"
-#include "drivers/sdcard_task.h"
 #include "drivers/camera_photo.h"
 #include "drivers/audio_player.h"
 #include "services/system_switch.h"

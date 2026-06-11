@@ -36,7 +36,3 @@ void ui_load_main_screen(void);
 
 // 设置原生小智UI所在的屏幕（供ai_cam_board调用）
 void ui_set_native_screen(lv_obj_t *scr);
-
-// 拍照预览界面
-void ui_photo_screen_show(void);
-void ui_photo_screen_hide(void);
