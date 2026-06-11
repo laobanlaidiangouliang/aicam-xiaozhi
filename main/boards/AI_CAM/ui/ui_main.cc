@@ -5,6 +5,7 @@
 #include <esp_camera.h>
 #include "jpg/image_to_jpeg.h"
 #include "../drivers/sdcard.h"
+#include "../drivers/sdcard_task.h"
 #include <cstdio>
 
 static const char *TAG = "UI_MAIN";
@@ -285,18 +286,18 @@ static void photo_capture_cb(lv_event_t *e)
         return;
     }
 
-    ESP_LOGI(TAG, "JPEG编码成功: ptr=%p len=%zu", jpeg_out, jpeg_len);
+    ESP_LOGI(TAG, "JPEG编码成功: ptr=%p len=%d", jpeg_out, jpeg_len);
 
 
     // 生成文件名：/sdcard/photo_序号.jpg
     static int photo_idx = 0;
     photo_idx++;
     char filepath[64];
-    snprintf(filepath, sizeof(filepath), "/sdcard/photo_%04d.jpg", photo_idx);
+    snprintf(filepath, sizeof(filepath), "/sdcard/p%04d.jpg", photo_idx);  // 8.3短文件名
 
     ESP_LOGI(TAG, "保存路径: [%s] 长度=%d", filepath, (int)strlen(filepath));
 
-    ESP_LOGI(TAG, "调用前验证: jpeg_out=%p jpeg_len=%zu", jpeg_out, jpeg_len);
+    ESP_LOGI(TAG, "调用前验证: jpeg_out=%p jpeg_len=%d", jpeg_out, jpeg_len);
     if (jpeg_len == 0) {
         ESP_LOGE(TAG, "jpeg_len为0！image_to_jpeg返回了空数据");
         heap_caps_free(jpeg_out);
@@ -304,21 +305,10 @@ static void photo_capture_cb(lv_event_t *e)
 }
 
 
-    // 写入 SD 卡
-    esp_err_t ret = sdcard_save_file(filepath, jpeg_out, jpeg_len);
-    if (ret != ESP_OK) {
-        // 保存失败，尝试重新初始化SD卡后再次保存
-        ESP_LOGW(TAG, "首次保存失败,尝试重新初始化SD卡...");
-        sdcard_init();
-        ret = sdcard_save_file(filepath, jpeg_out, jpeg_len);
-    }
-    heap_caps_free(jpeg_out);
-
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "照片已保存: %s (%zu bytes)", filepath, jpeg_len);
-    } else {
-        ESP_LOGE(TAG, "保存失败: %s (err=%d)", filepath, ret);
-    }
+    // 异步写入SD卡（通过专用任务，避免跨任务FatFS冲突）
+    sdcard_task_save_jpeg(filepath, jpeg_out, jpeg_len);
+    heap_caps_free(jpeg_out);  // 任务内部已memcpy，此处可立即释放
+    ESP_LOGI(TAG, "照片已提交保存: %s (%zu bytes)", filepath, jpeg_len);
 }
 
 // 拍照界面返回按钮回调
@@ -373,7 +363,7 @@ static void create_photo_screen(void)
     lv_obj_add_event_cb(btn_capture, photo_capture_cb, LV_EVENT_ALL, NULL);
 
     lv_obj_t *label_cap = lv_label_create(btn_capture);
-    // lv_label_set_text(label_cap, "");
+    lv_label_set_text(label_cap, "拍");
     lv_obj_center(label_cap);
     lv_obj_set_style_text_color(label_cap, lv_color_hex(0x333333), 0);
 

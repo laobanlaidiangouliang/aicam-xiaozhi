@@ -7,6 +7,8 @@
 #include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 
 static const char *TAG = "SDCARD";
@@ -36,7 +38,8 @@ esp_err_t sdcard_init(void) {
     }
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+    // host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+    host.max_freq_khz = SDMMC_FREQ_PROBING;
 
     sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
     slot_config.width = 1;
@@ -69,6 +72,9 @@ esp_err_t sdcard_init(void) {
     s_mounted = true;
     ESP_LOGI(TAG, "SD card mounted at %s", MOUNT_POINT);
     sdmmc_card_print_info(stdout, card);  // helpful for debugging
+
+   
+
     return ESP_OK;
 }
 
@@ -80,9 +86,18 @@ esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len) {
 
     struct stat st;
     int stat_ret = stat("/sdcard", &st);
-    ESP_LOGI(TAG, "stat(/sdcard)=%d  path=[%s] len=%zu ptr=%p", 
-             stat_ret, path, len, data);
-
+    ESP_LOGI(TAG, "stat(/sdcard)=%d  path=[%s] len=%d ptr=%p", 
+         stat_ret, path, (int)len, data);
+    
+    // 用低级API测试
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    ESP_LOGI(TAG, "open() fd=%d errno=%d", fd, errno);
+    if (fd >= 0) {
+        write(fd, data, len);
+        close(fd);
+        ESP_LOGI(TAG, "open()方式写入成功");
+        return ESP_OK;
+    }
 
 
     FILE* f = fopen(path, "wb");
@@ -98,7 +113,7 @@ esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len) {
     fclose(f);
 
     if (written != len) {
-        ESP_LOGE(TAG, "Short write: %zu of %zu bytes, errno=%d", written, len, errno);
+        ESP_LOGE(TAG, "Short write: %d of %d bytes, errno=%d", written, (int)len, errno);
         return ESP_FAIL;
     }
     if (flush_err != 0) {
@@ -106,7 +121,7 @@ esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len) {
         return ESP_FAIL;
     }
 
-    ESP_LOGI(TAG, "Saved %zu bytes to %s", len, path);
+    ESP_LOGI(TAG, "Saved %d bytes to %s", (int)len, path);
     return ESP_OK;
 }
 
