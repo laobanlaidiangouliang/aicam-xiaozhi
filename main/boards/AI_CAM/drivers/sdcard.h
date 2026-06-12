@@ -18,6 +18,34 @@ void sdcard_task_start(void);
 // 异步保存JPEG到SD卡（内部memcpy数据，调用方可立即释放原缓冲区）
 void sdcard_task_save_jpeg(const char *filepath, const uint8_t *data, size_t len);
 
+// ==================== 音乐文件扫描 ====================
+
+// 扫描 /sdcard/music/ 目录下的 .mp3 文件，返回文件数量（-1表示出错）
+int sdcard_scan_music_mp3(void);
+
+// 获取第 index 首的文件名（仅文件名，用于UI列表显示）
+const char* sdcard_music_name(int index);
+
+// 获取第 index 首的完整路径（用于播放器打开）
+const char* sdcard_music_path(int index);
+
+// 释放缓存的音乐文件列表
+void sdcard_music_free(void);
+
+// ==================== 照片文件扫描 ====================
+
+// 扫描 /sdcard/photo/ 目录下的 .jpg 文件，返回文件数量（-1表示出错）
+int sdcard_scan_photo_jpeg(void);
+
+// 获取第 index 张照片的文件名（仅文件名，用于UI列表显示）
+const char* sdcard_photo_name(int index);
+
+// 获取第 index 张照片的完整路径（用于图片加载）
+const char* sdcard_photo_path(int index);
+
+// 释放缓存的照片文件列表
+void sdcard_photo_free(void);
+
 #ifdef __cplusplus
 }
 #endif

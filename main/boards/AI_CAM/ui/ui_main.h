@@ -7,7 +7,7 @@ typedef enum
 {
     UI_MODE_MAIN,       // 主菜单
     UI_MODE_PHOTO,      // 拍照界面
-    UI_MODE_MUSIC,      // 音乐播放
+    UI_MODE_GALLERY,    // 照片浏览
     UI_MODE_XIAOZHI,    // 进入小智语音
 } AppUIMode;
 

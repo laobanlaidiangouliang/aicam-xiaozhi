@@ -12,6 +12,11 @@
 #include <cstring>
 #include <cstdlib>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <vector>
+#include <algorithm>
+#include <string>
+
 
 static const char *TAG = "SDCARD";
 static sdmmc_card_t *card = nullptr;
@@ -38,7 +43,7 @@ esp_err_t sdcard_init(void) {
     }
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz = SDMMC_FREQ_PROBING;
+    host.max_freq_khz = SDMMC_FREQ_DEFAULT;
 
     sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
     slot_config.width = 1;
@@ -175,4 +180,110 @@ void sdcard_task_save_jpeg(const char *filepath, const uint8_t *data, size_t len
         ESP_LOGE(TAG, "SD写入队列已满，丢弃: %s", filepath);
         free(msg.data);
     }
+}
+
+// ==================== 音乐文件扫描 ====================
+
+static std::vector<std::string> g_music_names;  // 仅文件名
+static std::vector<std::string> g_music_paths;  // 完整路径
+
+int sdcard_scan_music_mp3(void) {
+    g_music_names.clear();
+    g_music_paths.clear();
+
+    // 确保 music 目录存在
+    mkdir("/sdcard/music", 0755);
+
+    DIR *d = opendir("/sdcard/music");
+    if (!d) {
+        ESP_LOGW(TAG, "无法打开 /sdcard/music 目录");
+        return 0;
+    }
+
+    struct dirent *entry;
+    while ((entry = readdir(d)) != NULL) {
+        const char *name = entry->d_name;
+        size_t len = strlen(name);
+        // 检查 .mp3 后缀（不区分大小写）
+        if (len > 4 && strcasecmp(name + len - 4, ".mp3") == 0) {
+            g_music_names.push_back(std::string(name));
+            g_music_paths.push_back(std::string("/sdcard/music/") + name);
+        }
+    }
+    closedir(d);
+
+    // 按文件名排序
+    std::sort(g_music_names.begin(), g_music_names.end());
+    std::sort(g_music_paths.begin(), g_music_paths.end());
+
+    ESP_LOGI(TAG, "扫描到 %d 首 MP3 文件", (int)g_music_names.size());
+    return (int)g_music_names.size();
+}
+
+const char* sdcard_music_name(int index) {
+    if (index < 0 || index >= (int)g_music_names.size()) return nullptr;
+    return g_music_names[index].c_str();
+}
+
+const char* sdcard_music_path(int index) {
+    if (index < 0 || index >= (int)g_music_paths.size()) return nullptr;
+    return g_music_paths[index].c_str();
+}
+
+void sdcard_music_free(void) {
+    g_music_names.clear();
+    g_music_paths.clear();
+}
+
+// ==================== 照片文件扫描 ====================
+
+static std::vector<std::string> g_photo_names;  // 仅文件名
+static std::vector<std::string> g_photo_paths;  // 完整路径
+
+int sdcard_scan_photo_jpeg(void) {
+    g_photo_names.clear();
+    g_photo_paths.clear();
+
+    // 确保 photo 目录存在
+    mkdir("/sdcard/photo", 0755);
+
+    DIR *d = opendir("/sdcard/photo");
+    if (!d) {
+        ESP_LOGW(TAG, "无法打开 /sdcard/photo 目录");
+        return 0;
+    }
+
+    struct dirent *entry;
+    while ((entry = readdir(d)) != NULL) {
+        const char *name = entry->d_name;
+        size_t len = strlen(name);
+        // 检查 .jpg 后缀（不区分大小写）
+        if (len > 4 && strcasecmp(name + len - 4, ".jpg") == 0) {
+            g_photo_names.push_back(std::string(name));
+            g_photo_paths.push_back(std::string("/sdcard/photo/") + name);
+        }
+    }
+    closedir(d);
+
+    // 按文件名排序
+    std::sort(g_photo_names.begin(), g_photo_names.end());
+    std::sort(g_photo_paths.begin(), g_photo_paths.end());
+
+    ESP_LOGI(TAG, "扫描到 %d 张 JPEG 照片", (int)g_photo_names.size());
+    return (int)g_photo_names.size();
+}
+
+const char* sdcard_photo_name(int index) {
+    if (index < 0 || index >= (int)g_photo_names.size()) return nullptr;
+    return g_photo_names[index].c_str();
+}
+
+const char* sdcard_photo_path(int index) {
+    if (index < 0 || index >= (int)g_photo_paths.size()) return nullptr;
+    return g_photo_paths[index].c_str();
+}
+
+void sdcard_photo_free(void) {
+    g_photo_names.clear();
+    g_photo_paths.clear();
 }

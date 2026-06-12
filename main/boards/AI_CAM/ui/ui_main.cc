@@ -1,6 +1,6 @@
 #include "ui_main.h"
 #include "ui_photo.h"
-#include "ui_music.h"
+#include "ui_gallery.h"
 #include "services/system_switch.h"
 #include "esp_log.h"
 #include <esp_lvgl_port.h>
@@ -27,14 +27,14 @@ static void btn_photo_cb(lv_event_t *e)
     }
 }
 
-static void btn_music_cb(lv_event_t *e)
+static void btn_gallery_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_CLICKED) {
-        ESP_LOGI(TAG, "点击音乐按钮");
-        ui_set_mode(UI_MODE_MUSIC);
-        system_switch_set_mode(MODE_MUSIC);
-        ui_music_screen_show();
+        ESP_LOGI(TAG, "点击相册按钮");
+        ui_set_mode(UI_MODE_GALLERY);
+        system_switch_set_mode(MODE_GALLERY);
+        ui_gallery_screen_show();
     }
 }
 
@@ -77,18 +77,18 @@ static void create_main_screen(void)
     lv_obj_add_event_cb(btn_photo, btn_photo_cb, LV_EVENT_ALL, NULL);
 
     lv_obj_t *label_photo = lv_label_create(btn_photo);
-    lv_label_set_text(label_photo, "photo");
+    lv_label_set_text(label_photo, "camera");
     lv_obj_center(label_photo);
 
-    // 2. 音乐按钮
-    lv_obj_t *btn_music = lv_btn_create(g_main_scr);
-    lv_obj_set_size(btn_music, 120, 60);
-    lv_obj_align(btn_music, LV_ALIGN_TOP_RIGHT, -20, 30);
-    lv_obj_add_event_cb(btn_music, btn_music_cb, LV_EVENT_ALL, NULL);
+    // 2. 相册按钮
+    lv_obj_t *btn_gallery = lv_btn_create(g_main_scr);
+    lv_obj_set_size(btn_gallery, 120, 60);
+    lv_obj_align(btn_gallery, LV_ALIGN_TOP_RIGHT, -20, 30);
+    lv_obj_add_event_cb(btn_gallery, btn_gallery_cb, LV_EVENT_ALL, NULL);
 
-    lv_obj_t *label_music = lv_label_create(btn_music);
-    lv_label_set_text(label_music, "music");
-    lv_obj_center(label_music);
+    lv_obj_t *label_gallery = lv_label_create(btn_gallery);
+    lv_label_set_text(label_gallery, "photos");
+    lv_obj_center(label_gallery);
 
     // 3. 小智语音按钮
     lv_obj_t *btn_xiaozhi = lv_btn_create(g_main_scr);
