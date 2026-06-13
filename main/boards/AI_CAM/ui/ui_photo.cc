@@ -224,7 +224,6 @@ static void create_photo_screen(void)
 }
 
 // ==================== 对外 API ====================
-
 void ui_photo_screen_show(void)
 {
     lvgl_port_lock(0);

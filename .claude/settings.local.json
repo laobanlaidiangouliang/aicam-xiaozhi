@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:ez.analog.com)",
+      "WebFetch(domain:beta.esphome.io)",
+      "WebFetch(domain:components.espressif.com)",
+      "WebFetch(domain:blog.csdn.net)",
+      "WebFetch(domain:www.alldatasheetde.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)"
+    ]
+  }
+}

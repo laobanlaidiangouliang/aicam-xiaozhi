@@ -267,20 +267,40 @@ void MAX17043::set_bus(void* bus_handle)
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &dev_cfg, &i2c_dev_));
 }
 
+// MAX17043 I2C 读寄存器：先发寄存器地址(0x6C+reg)，再读数据(0x6D)
+// 使用分离的 transmit + receive，符合数据手册协议：
+//   S → SAddr(W)=0x6C → A → MAddr → A → P
+//   S → SAddr(R)=0x6D → A → Data0 → A → Data1 → N → P
+static bool max17043_reg_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t* data, size_t len)
+{
+    esp_err_t ret = i2c_master_transmit(dev, &reg, 1, pdMS_TO_TICKS(100));
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "MAX17043 tx reg=0x%02X err: %d", reg, ret);
+        return false;
+    }
+    ret = i2c_master_receive(dev, data, len, pdMS_TO_TICKS(100));
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "MAX17043 rx reg=0x%02X err: %d", reg, ret);
+        return false;
+    }
+    return true;
+}
+
 bool MAX17043::init()
 {
     if (!i2c_dev_) { ESP_LOGE(TAG, "MAX17043: no I2C dev"); return false; }
 
-    // 读取 VERSION 寄存器验证芯片是否存在
+    // 读取 VERSION 寄存器 (0x08) 验证芯片是否存在
     uint8_t ver[2] = {0};
-    if (!i2c_reg_read(i2c_dev_, 0x08, ver, 2)) {
+    if (!max17043_reg_read(i2c_dev_, 0x08, ver, 2)) {
         ESP_LOGE(TAG, "MAX17043 not found at 0x%02X", addr_);
         return false;
     }
     uint16_t version = ((uint16_t)ver[0] << 8) | ver[1];
     ESP_LOGI(TAG, "MAX17043@0x%02X version=0x%04X", addr_, version);
 
-    // Quick-Start: 写 0x4000 到 MODE 寄存器，重置 ModelGauge 算法
+    // Quick-Start: 写 0x4000 到 MODE 寄存器 (0x06), 重置 ModelGauge 算法
+    // I2C Write: S → 0x6C → A → 0x06 → A → 0x40 → A → 0x00 → A → P
     uint8_t qs[3] = {0x06, 0x40, 0x00};
     if (!i2c_raw_write(i2c_dev_, qs, 3)) {
         ESP_LOGW(TAG, "MAX17043 quick-start failed");
@@ -297,23 +317,27 @@ bool MAX17043::read()
 {
     if (!i2c_dev_) { snprintf(buf_, sizeof(buf_), "err"); return false; }
 
-    // 读 VCELL (0x02): 12-bit ADC, 1.25mV/bit
+    // 读 VCELL (0x02-0x03): 12-bit ADC 在 bits[15:4], bits[3:0] 始终为 0
+    // 分辨率: 1.25mV/LSB (在 bit-4 位置)
+    // 转换: voltage(V) = (raw >> 4) * 1.25 / 1000
     uint8_t vc[2] = {0};
-    if (i2c_reg_read(i2c_dev_, 0x02, vc, 2)) {
+    if (max17043_reg_read(i2c_dev_, 0x02, vc, 2)) {
         uint16_t raw_vcell = ((uint16_t)vc[0] << 8) | vc[1];
-        voltage_ = raw_vcell * 1.25f / 1000.0f;  // mV → V
+        voltage_ = (raw_vcell >> 4) * 1.25f / 1000.0f;
+    } else {
+        voltage_ = 0.0f;
     }
 
-    // 读 SOC (0x04): MSB=整数%, LSB=小数 1/256%
+    // 读 SOC (0x04-0x05): MSB=整数%, LSB=小数 1/256%
     uint8_t sc[2] = {0};
-    if (i2c_reg_read(i2c_dev_, 0x04, sc, 2)) {
+    if (max17043_reg_read(i2c_dev_, 0x04, sc, 2)) {
         soc_ = (float)sc[0] + (float)sc[1] / 256.0f;
     } else {
         snprintf(buf_, sizeof(buf_), "err");
         return false;
     }
 
-    // 格式化显示：SOC 百分比
+    // 格式化显示：剩余电量 SOC 百分比
     if (soc_ < 10.0f)
         snprintf(buf_, sizeof(buf_), "%.1f", soc_);
     else
