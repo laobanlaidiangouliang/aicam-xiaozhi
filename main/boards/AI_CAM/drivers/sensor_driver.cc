@@ -254,6 +254,74 @@ bool BH1750::read()
     return true;
 }
 
+// ==================== MAX17043 ====================
+
+void MAX17043::set_bus(void* bus_handle)
+{
+    auto* bus = static_cast<i2c_master_bus_handle_t>(bus_handle);
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address  = addr_,
+        .scl_speed_hz    = 400000,
+    };
+    ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &dev_cfg, &i2c_dev_));
+}
+
+bool MAX17043::init()
+{
+    if (!i2c_dev_) { ESP_LOGE(TAG, "MAX17043: no I2C dev"); return false; }
+
+    // 读取 VERSION 寄存器验证芯片是否存在
+    uint8_t ver[2] = {0};
+    if (!i2c_reg_read(i2c_dev_, 0x08, ver, 2)) {
+        ESP_LOGE(TAG, "MAX17043 not found at 0x%02X", addr_);
+        return false;
+    }
+    uint16_t version = ((uint16_t)ver[0] << 8) | ver[1];
+    ESP_LOGI(TAG, "MAX17043@0x%02X version=0x%04X", addr_, version);
+
+    // Quick-Start: 写 0x4000 到 MODE 寄存器，重置 ModelGauge 算法
+    uint8_t qs[3] = {0x06, 0x40, 0x00};
+    if (!i2c_raw_write(i2c_dev_, qs, 3)) {
+        ESP_LOGW(TAG, "MAX17043 quick-start failed");
+        return false;
+    }
+    ESP_LOGI(TAG, "MAX17043 quick-start done");
+
+    snprintf(buf_, sizeof(buf_), "--");
+    ESP_LOGI(TAG, "MAX17043 init ok");
+    return true;
+}
+
+bool MAX17043::read()
+{
+    if (!i2c_dev_) { snprintf(buf_, sizeof(buf_), "err"); return false; }
+
+    // 读 VCELL (0x02): 12-bit ADC, 1.25mV/bit
+    uint8_t vc[2] = {0};
+    if (i2c_reg_read(i2c_dev_, 0x02, vc, 2)) {
+        uint16_t raw_vcell = ((uint16_t)vc[0] << 8) | vc[1];
+        voltage_ = raw_vcell * 1.25f / 1000.0f;  // mV → V
+    }
+
+    // 读 SOC (0x04): MSB=整数%, LSB=小数 1/256%
+    uint8_t sc[2] = {0};
+    if (i2c_reg_read(i2c_dev_, 0x04, sc, 2)) {
+        soc_ = (float)sc[0] + (float)sc[1] / 256.0f;
+    } else {
+        snprintf(buf_, sizeof(buf_), "err");
+        return false;
+    }
+
+    // 格式化显示：SOC 百分比
+    if (soc_ < 10.0f)
+        snprintf(buf_, sizeof(buf_), "%.1f", soc_);
+    else
+        snprintf(buf_, sizeof(buf_), "%.0f", soc_);
+
+    return true;
+}
+
 // ==================== SGP41 ====================
 
 uint8_t SGP41::crc8(const uint8_t* data, size_t len)

@@ -22,6 +22,20 @@ static lv_timer_t *g_photo_timer = nullptr;
 static uint8_t *g_preview_buf = nullptr;
 static lv_image_dsc_t g_preview_dsc;
 
+// 拍照成功提示
+static lv_obj_t *g_success_label = nullptr;
+static lv_timer_t *g_success_timer = nullptr;
+
+static void success_timer_cb(lv_timer_t *timer)
+{
+    lvgl_port_lock(0);
+    if (g_success_label) {
+        lv_obj_add_flag(g_success_label, LV_OBJ_FLAG_HIDDEN);
+    }
+    g_success_timer = nullptr;
+    lvgl_port_unlock();
+}
+
 // ==================== 预览定时器：~15fps ====================
 
 static void photo_timer_cb(lv_timer_t *timer)
@@ -112,6 +126,17 @@ static void photo_capture_cb(lv_event_t *e)
     sdcard_task_save_jpeg(filepath, jpeg_out, jpeg_len);
     heap_caps_free(jpeg_out);  // 任务内部已memcpy，此处可立即释放
     ESP_LOGI(TAG, "照片已提交保存: %s (%zu bytes)", filepath, jpeg_len);
+
+    // 显示拍照成功提示，1.5秒后自动消失
+    if (g_success_label) {
+        lv_obj_clear_flag(g_success_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(g_success_label);  // 确保在最上层
+        if (g_success_timer) {
+            lv_timer_del(g_success_timer);
+        }
+        g_success_timer = lv_timer_create(success_timer_cb, 1500, nullptr);
+        lv_timer_set_repeat_count(g_success_timer, 1);
+    }
 }
 
 // ==================== 返回主界面 ====================
@@ -184,6 +209,18 @@ static void create_photo_screen(void)
     lv_label_set_text(label_back, "<");
     lv_obj_center(label_back);
     lv_obj_set_style_text_color(label_back, lv_color_white(), 0);
+
+    // 拍照成功提示标签（默认隐藏，带半透明深色背景的 Toast 样式）
+    g_success_label = lv_label_create(g_photo_scr);
+    lv_label_set_text(g_success_label, "OK");
+    lv_obj_set_style_text_color(g_success_label, lv_color_hex(0x00FF00), 0);
+    lv_obj_set_style_text_font(g_success_label, &lv_font_montserrat_36, 0);
+    lv_obj_set_style_bg_color(g_success_label, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(g_success_label, LV_OPA_70, 0);
+    lv_obj_set_style_pad_all(g_success_label, 16, 0);
+    lv_obj_set_style_radius(g_success_label, 12, 0);
+    lv_obj_align(g_success_label, LV_ALIGN_CENTER, 0, -20);
+    lv_obj_add_flag(g_success_label, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ==================== 对外 API ====================

@@ -117,6 +117,30 @@ private:
     char buf_[16];
 };
 
+/* ==================== MAX17043 锂电池电量检测 ==================== */
+class MAX17043 : public SensorBase {
+public:
+    MAX17043() : addr_(0x36) { snprintf(buf_, sizeof(buf_), " --"); }
+
+    bool init() override;
+    bool read() override;
+    void set_bus(void* bus_handle) override;
+
+    const char* name() const override { return "Battery"; }
+    const char* value_str() const override { return buf_; }
+    const char* unit() const override { return "%"; }
+
+    float voltage() const { return voltage_; }
+    float soc() const { return soc_; }
+
+private:
+    uint8_t addr_;
+    i2c_master_dev_handle_t i2c_dev_ = nullptr;
+    char buf_[16];
+    float voltage_ = 0.0f;
+    float soc_ = 0.0f;
+};
+
 /* ==================== SGP41 VOC / NOx ==================== */
 class SGP41 : public SensorBase {
 public:

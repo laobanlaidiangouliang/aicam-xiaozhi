@@ -30,6 +30,9 @@ void i2c_devices_init(i2c_master_bus_handle_t bus) {
     mgr.register_sensor(new SGP41_VOC(sgp));
     mgr.register_sensor(new SGP41_NOx(sgp));
 
+    // MAX17043G+T 锂电池电量检测 — I2C: 0x36
+    mgr.register_sensor(new MAX17043());
+
     mgr.init_all((void*)bus);
 
     ESP_LOGI(TAG, "All I2C devices initialized (%zu sensors)", mgr.count());
