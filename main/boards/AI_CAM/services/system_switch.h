@@ -7,6 +7,7 @@ typedef enum
     MODE_UI_MAIN,
     MODE_PHOTO,
     MODE_GALLERY,
+    MODE_SENSORS,
     MODE_XIAOZHI
 } SystemMode;
 

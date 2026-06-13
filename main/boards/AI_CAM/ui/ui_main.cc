@@ -1,6 +1,7 @@
 #include "ui_main.h"
 #include "ui_photo.h"
 #include "ui_gallery.h"
+#include "ui_sensors.h"
 #include "services/system_switch.h"
 #include "esp_log.h"
 #include <esp_lvgl_port.h>
@@ -49,14 +50,14 @@ static void btn_xiaozhi_cb(lv_event_t *e)
     }
 }
 
-static void btn_back_cb(lv_event_t *e)
+static void btn_sensors_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_CLICKED) {
-        ESP_LOGI(TAG, "返回主菜单");
-        ui_set_mode(UI_MODE_MAIN);
-        system_switch_set_mode(MODE_UI_MAIN);
-        ui_set_visible(true);
+        ESP_LOGI(TAG, "进入传感器界面");
+        ui_set_mode(UI_MODE_SENSORS);
+        system_switch_set_mode(MODE_SENSORS);
+        ui_sensors_screen_show();
     }
 }
 
@@ -100,15 +101,15 @@ static void create_main_screen(void)
     lv_label_set_text(label_xiaozhi, "xiaozhi");
     lv_obj_center(label_xiaozhi);
 
-    // 4. 返回按钮
-    lv_obj_t *btn_back = lv_btn_create(g_main_scr);
-    lv_obj_set_size(btn_back, 120, 60);
-    lv_obj_align(btn_back, LV_ALIGN_BOTTOM_RIGHT, -20, -30);
-    lv_obj_add_event_cb(btn_back, btn_back_cb, LV_EVENT_ALL, NULL);
+    // 4. 传感器入口按钮
+    lv_obj_t *btn_sensors = lv_btn_create(g_main_scr);
+    lv_obj_set_size(btn_sensors, 120, 60);
+    lv_obj_align(btn_sensors, LV_ALIGN_BOTTOM_RIGHT, -20, -30);
+    lv_obj_add_event_cb(btn_sensors, btn_sensors_cb, LV_EVENT_ALL, NULL);
 
-    lv_obj_t *label_back = lv_label_create(btn_back);
-    lv_label_set_text(label_back, "back");
-    lv_obj_center(label_back);
+    lv_obj_t *label_sensors = lv_label_create(btn_sensors);
+    lv_label_set_text(label_sensors, "sensors");
+    lv_obj_center(label_sensors);
 
     g_main_scr = lv_scr_act();
 }

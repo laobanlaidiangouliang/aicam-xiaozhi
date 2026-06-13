@@ -10,8 +10,6 @@
 
 #include "drivers/i2c_bus.h"
 #include "drivers/sdcard.h"
-#include "drivers/camera_photo.h"
-#include "drivers/audio_player.h"
 #include "services/system_switch.h"
 #include "ui/ui_main.h"
 
@@ -269,6 +267,10 @@ public:
         }
 
         GetBacklight()->SetBrightness(100);
+
+        // 传感器初始化和 SGP41 conditioning 放在最后，
+        // 避免长时间阻塞影响显示屏上电时序
+        i2c_devices_init(codec_i2c_bus_);
         
         }
 

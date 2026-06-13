@@ -41,9 +41,11 @@ set(SOURCES "audio/audio_codec.cc"
             "boards/AI_CAM/ai_cam_board.cc"
             "boards/AI_CAM/drivers/i2c_bus.cc"
             "boards/AI_CAM/drivers/sdcard.cc"
+            "boards/AI_CAM/drivers/sensor_driver.cc"
             "boards/AI_CAM/ui/ui_main.cc"
             "boards/AI_CAM/ui/ui_photo.cc"
             "boards/AI_CAM/ui/ui_gallery.cc"
+            "boards/AI_CAM/ui/ui_sensors.cc"
             "boards/AI_CAM/services/system_switch.cc"
 
             
