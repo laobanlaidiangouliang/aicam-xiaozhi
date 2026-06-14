@@ -76,6 +76,12 @@ public:
         // 6. 保存原生屏幕引用，供模式切换时使用
         ui_set_native_screen(default_scr);
     }
+
+    // 重写 UpdateStatusBar，在原生更新基础上同步更新自定义主界面时间
+    void UpdateStatusBar(bool update_all = false) override {
+        SpiLcdDisplay::UpdateStatusBar(update_all);
+        ui_main_update_time();
+    }
 };
 
 

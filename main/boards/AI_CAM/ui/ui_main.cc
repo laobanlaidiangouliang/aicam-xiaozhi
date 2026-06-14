@@ -5,11 +5,13 @@
 #include "services/system_switch.h"
 #include "esp_log.h"
 #include <esp_lvgl_port.h>
+#include <ctime>
 
 static const char *TAG = "UI_MAIN";
 
 static lv_obj_t *g_main_scr   = nullptr;
 static lv_obj_t *g_native_scr = nullptr;
+static lv_obj_t *g_time_label = nullptr;
 static AppUIMode  g_curr_mode  = UI_MODE_MAIN;
 static bool       g_ui_visible = true;
 static bool       g_ui_inited  = false;
@@ -202,12 +204,21 @@ static void create_main_screen(void)
     lv_obj_set_style_pad_all(bar, 0, 0);
     lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
+    // 左侧标题
     lv_obj_t *title = lv_label_create(bar);
-    lv_label_set_text(title, "AI CAM   XIAO");
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+    lv_label_set_text(title, "AI CAM    XIAO");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(0x8ab4d4), 0);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 10, 0);
 
+    // 中间时间（初始显示 --:--，服务器下发时间后自动更新）
+    g_time_label = lv_label_create(bar);
+    lv_label_set_text(g_time_label, "--:--");
+    lv_obj_set_style_text_font(g_time_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(g_time_label, lv_color_hex(0xffffff), 0);
+    lv_obj_align(g_time_label, LV_ALIGN_CENTER, 0, 0);
+
+    // 右侧 Wi-Fi 图标
     lv_obj_t *status = lv_label_create(bar);
     lv_label_set_text(status, LV_SYMBOL_WIFI);
     lv_obj_set_style_text_font(status, &lv_font_montserrat_16, 0);
@@ -286,4 +297,23 @@ void ui_load_main_screen(void)
 }
 
 void ui_set_native_screen(lv_obj_t *scr) { g_native_scr = scr; }
+
+void ui_main_update_time(void)
+{
+    if (g_time_label == nullptr) return;
+
+    lvgl_port_lock(0);
+
+    time_t now = time(NULL);
+    struct tm* tm = localtime(&now);
+
+    // 只有服务器下发过时间后才更新（年份 >= 2025）
+    if (tm->tm_year >= 2025 - 1900) {
+        char time_str[16];
+        strftime(time_str, sizeof(time_str), "%H:%M", tm);
+        lv_label_set_text(g_time_label, time_str);
+    }
+
+    lvgl_port_unlock();
+}
 

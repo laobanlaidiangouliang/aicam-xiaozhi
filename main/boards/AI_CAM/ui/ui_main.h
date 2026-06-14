@@ -37,3 +37,6 @@ void ui_load_main_screen(void);
 
 // 设置原生小智UI所在的屏幕（供ai_cam_board调用）
 void ui_set_native_screen(lv_obj_t *scr);
+
+// 更新主界面顶部时间显示（由时钟滴答调用，每秒一次）
+void ui_main_update_time(void);
