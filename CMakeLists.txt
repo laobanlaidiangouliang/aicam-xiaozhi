@@ -10,4 +10,4 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
 
 set(PROJECT_VER "2.2.6")
-project(xiaozhi)
+project(AI_CAM)
