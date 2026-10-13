@@ -46,6 +46,7 @@ set(SOURCES "audio/audio_codec.cc"
             "boards/AI_CAM/ui/ui_photo.cc"
             "boards/AI_CAM/ui/ui_gallery.cc"
             "boards/AI_CAM/ui/ui_sensors.cc"
+            "boards/AI_CAM/services/photo_server.cc"
             "boards/AI_CAM/services/system_switch.cc"
 
             
@@ -1048,6 +1049,7 @@ idf_component_register(SRCS ${SOURCES}
                         esp_driver_i2s
                         esp_driver_jpeg
                         esp_driver_ppa
+                        esp_http_server
                         esp_app_format
                         app_update
                         spi_flash

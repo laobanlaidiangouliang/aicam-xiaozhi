@@ -11,6 +11,8 @@ esp_err_t sdcard_init(void);
 esp_err_t sdcard_deinit(void);
 esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len);
 bool      sdcard_is_mounted(void);
+bool      sdcard_begin_access(void);
+void      sdcard_end_access(void);
 
 // 启动SD卡写入任务（在sdcard_init成功后调用，避免跨任务FatFS冲突）
 void sdcard_task_start(void);

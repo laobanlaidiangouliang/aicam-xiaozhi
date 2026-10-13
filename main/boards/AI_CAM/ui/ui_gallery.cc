@@ -1,6 +1,7 @@
 #include "ui_gallery.h"
 #include "ui_main.h"
 #include "services/system_switch.h"
+#include "services/photo_server.h"
 #include "../drivers/sdcard.h"
 #include "esp_log.h"
 #include <esp_lvgl_port.h>
@@ -16,6 +17,7 @@ static lv_obj_t *g_gallery_scr = nullptr;
 static lv_obj_t *g_gallery_img = nullptr;
 static lv_obj_t *g_gallery_dropdown = nullptr;
 static lv_obj_t *g_gallery_count_label = nullptr;
+static lv_obj_t *g_gallery_download_label = nullptr;
 static lv_obj_t *g_gallery_prev_btn = nullptr;
 static lv_obj_t *g_gallery_next_btn = nullptr;
 
@@ -205,7 +207,7 @@ static void create_gallery_screen(void)
     lv_label_set_text_static(g_gallery_count_label, "0/0");
     lv_obj_set_style_text_color(g_gallery_count_label, lv_color_white(), 0);
     lv_obj_set_style_text_font(g_gallery_count_label, &lv_font_montserrat_14, 0);
-    lv_obj_align(g_gallery_count_label, LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_align(g_gallery_count_label, LV_ALIGN_TOP_MID, 0, 30);
 
     // ── 照片显示区域（居中，320x240）──
     g_gallery_img = lv_image_create(g_gallery_scr);
@@ -252,9 +254,22 @@ static void create_gallery_screen(void)
     lv_obj_set_style_text_color(g_gallery_dropdown, lv_color_white(), LV_STATE_ANY);
     lv_obj_set_style_bg_color(g_gallery_dropdown, lv_color_hex(0x2A2A3E), LV_STATE_ANY);
     lv_obj_set_style_border_color(g_gallery_dropdown, lv_color_hex(0x555577), LV_STATE_ANY);
-    lv_obj_set_width(g_gallery_dropdown, 280);
+    lv_obj_set_size(g_gallery_dropdown, 220, 36);
     lv_obj_align(g_gallery_dropdown, LV_ALIGN_BOTTOM_MID, 0, -10);
     lv_obj_add_event_cb(g_gallery_dropdown, gallery_list_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    // ── 照片下载地址（右上角，放在照片图像之后创建以确保可见）──
+    g_gallery_download_label = lv_label_create(g_gallery_scr);
+    lv_label_set_text_static(g_gallery_download_label, "Wi-Fi 未连接");
+    lv_obj_set_width(g_gallery_download_label, 210);
+    lv_label_set_long_mode(g_gallery_download_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(g_gallery_download_label, lv_color_hex(0x00FF00), 0);
+    lv_obj_set_style_text_font(g_gallery_download_label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_align(g_gallery_download_label, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_bg_color(g_gallery_download_label, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(g_gallery_download_label, LV_OPA_60, 0);
+    lv_obj_set_style_pad_hor(g_gallery_download_label, 4, 0);
+    lv_obj_align(g_gallery_download_label, LV_ALIGN_TOP_RIGHT, -8, 8);
 }
 
 // ==================== 对外 API ====================
@@ -266,6 +281,10 @@ void ui_gallery_screen_show(void)
     if (!g_gallery_scr) {
         create_gallery_screen();
     }
+
+    std::string download_address = photo_server_get_address();
+    lv_label_set_text(g_gallery_download_label, download_address.c_str());
+    ESP_LOGI(TAG, "相册下载地址标签: %s", download_address.c_str());
 
     // 扫描SD卡中的照片
     g_photo_count = sdcard_scan_photo_jpeg();
@@ -292,7 +311,6 @@ void ui_gallery_screen_show(void)
         lv_obj_add_state(g_gallery_prev_btn, LV_STATE_DISABLED);
         lv_obj_add_state(g_gallery_next_btn, LV_STATE_DISABLED);
     }
-
     lvgl_port_unlock();
 }
 

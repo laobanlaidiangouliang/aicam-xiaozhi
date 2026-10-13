@@ -7,6 +7,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <errno.h>
 #include <string.h>
 #include <cstring>
@@ -21,6 +22,7 @@
 static const char *TAG = "SDCARD";
 static sdmmc_card_t *card = nullptr;
 static bool s_mounted = false;
+static SemaphoreHandle_t sdcard_mutex = nullptr;
 #define MOUNT_POINT "/sdcard"
 
 // ==================== SD卡挂载/卸载 ====================
@@ -37,6 +39,14 @@ esp_err_t sdcard_deinit(void) {
 }
 
 esp_err_t sdcard_init(void) {
+    if (!sdcard_mutex) {
+        sdcard_mutex = xSemaphoreCreateMutex();
+        if (!sdcard_mutex) {
+            ESP_LOGE(TAG, "Failed to create SD card mutex");
+            return ESP_ERR_NO_MEM;
+        }
+    }
+
     if (s_mounted) {
         ESP_LOGW(TAG, "Already mounted, unmounting first");
         sdcard_deinit();
@@ -80,7 +90,7 @@ esp_err_t sdcard_init(void) {
 // ==================== 同步文件写入 ====================
 
 esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len) {
-    if (!s_mounted || !card) {
+    if (!sdcard_begin_access()) {
         ESP_LOGE(TAG, "SD未挂载");
         return ESP_ERR_INVALID_STATE;
     }
@@ -89,11 +99,13 @@ esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len) {
     if (!f) {
         ESP_LOGE(TAG, "fopen failed for %s: errno=%d (%s)",
                  path, errno, strerror(errno));
+        sdcard_end_access();
         return ESP_FAIL;
     }
 
     size_t written = fwrite(data, 1, len, f);
     fclose(f);
+    sdcard_end_access();
 
     if (written != len) {
         ESP_LOGE(TAG, "Short write: %d of %d bytes", (int)written, (int)len);
@@ -106,6 +118,23 @@ esp_err_t sdcard_save_file(const char* path, const uint8_t* data, size_t len) {
 
 bool sdcard_is_mounted(void) {
     return s_mounted;
+}
+
+bool sdcard_begin_access(void) {
+    if (!sdcard_mutex || xSemaphoreTake(sdcard_mutex, portMAX_DELAY) != pdTRUE) {
+        return false;
+    }
+    if (!s_mounted || !card) {
+        xSemaphoreGive(sdcard_mutex);
+        return false;
+    }
+    return true;
+}
+
+void sdcard_end_access(void) {
+    if (sdcard_mutex) {
+        xSemaphoreGive(sdcard_mutex);
+    }
 }
 
 // ==================== 异步SD写入任务（避免跨任务FatFS冲突） ====================

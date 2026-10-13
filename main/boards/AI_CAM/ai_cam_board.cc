@@ -10,6 +10,7 @@
 
 #include "drivers/i2c_bus.h"
 #include "drivers/sdcard.h"
+#include "services/photo_server.h"
 #include "services/system_switch.h"
 #include "ui/ui_main.h"
 
@@ -20,6 +21,8 @@
 #include <esp_lcd_touch_ft5x06.h>
 #include <esp_lvgl_port.h>
 #include <lvgl.h>
+#include <utility>
+#include <wifi_manager.h>
 #include "ui/ui_main.h"
 
 #define TAG "AI_CAM_BOARD"
@@ -306,6 +309,26 @@ public:
     }
     virtual Camera* GetCamera() override {
         return camera_;
+    }
+
+    virtual void SetNetworkEventCallback(NetworkEventCallback callback) override {
+        WifiBoard::SetNetworkEventCallback(
+            [this, callback = std::move(callback)](NetworkEvent event, const std::string& data) {
+                if (callback) {
+                    callback(event, data);
+                }
+                if (event == NetworkEvent::Connected) {
+                    if (sdcard_is_mounted()) {
+                        if (photo_server_start() == ESP_OK) {
+                            std::string address = "照片下载地址：http://" +
+                                WifiManager::GetInstance().GetIpAddress() + ":8080";
+                            GetDisplay()->ShowNotification(address, 12000);
+                        }
+                    } else {
+                        ESP_LOGW(TAG, "Photo download server not started: SD card is not mounted");
+                    }
+                }
+            });
     }
 };
 
