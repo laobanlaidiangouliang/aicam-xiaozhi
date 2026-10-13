@@ -259,10 +259,10 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeCamera();
-        // 翻转+镜像摄像头画面（硬件安装方向导致画面颠倒且左右镜像）
+        // 方向校正在拍照预览与 JPEG 保存的像素复制阶段统一处理
         if (camera_) {
-            camera_->SetVFlip(true);
-            // camera_->SetHMirror(true);
+            camera_->SetVFlip(false);
+            camera_->SetHMirror(false);
         }
         // 初始化SD卡（拍照存储用）
         esp_err_t sd_ret = sdcard_init();

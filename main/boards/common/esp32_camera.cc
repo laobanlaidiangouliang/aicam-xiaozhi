@@ -131,20 +131,28 @@ bool Esp32Camera::Capture() {
 
 bool Esp32Camera::SetHMirror(bool enabled) {
     sensor_t *s = esp_camera_sensor_get();
-    if (!s) {
+    if (!s || !s->set_hmirror) {
+        ESP_LOGE(TAG, "set_hmirror unavailable");
         return false;
     }
-    s->set_hmirror(s, enabled ? 1 : 0);
-    return true;
+
+    int ret = s->set_hmirror(s, enabled ? 1 : 0);
+    ESP_LOGI(TAG, "set_hmirror(%d): ret=%d, status=%d",
+             enabled, ret, s->status.hmirror);
+    return ret == 0;
 }
 
 bool Esp32Camera::SetVFlip(bool enabled) {
     sensor_t *s = esp_camera_sensor_get();
-    if (!s) {
+    if (!s || !s->set_vflip) {
+        ESP_LOGE(TAG, "set_vflip unavailable");
         return false;
     }
-    s->set_vflip(s, enabled ? 1 : 0);
-    return true;
+
+    int ret = s->set_vflip(s, enabled ? 1 : 0);
+    ESP_LOGI(TAG, "set_vflip(%d): ret=%d, status=%d",
+             enabled, ret, s->status.vflip);
+    return ret == 0;
 }
 
 bool Esp32Camera::SetSwapBytes(bool enabled) {

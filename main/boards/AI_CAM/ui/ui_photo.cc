@@ -26,6 +26,26 @@ static lv_image_dsc_t g_preview_dsc;
 static lv_obj_t *g_success_label = nullptr;
 static lv_timer_t *g_success_timer = nullptr;
 
+// 将 RGB565 帧水平、垂直翻转，并转换为 LVGL/JPEG 编码器使用的字节序。
+static bool copy_frame_flipped_rgb565(const camera_fb_t *fb, uint8_t *dst)
+{
+    if (!fb || !dst || fb->format != PIXFORMAT_RGB565 ||
+        fb->width != PHOTO_WIDTH || fb->height != PHOTO_HEIGHT) {
+        return false;
+    }
+
+    const uint16_t *src = (const uint16_t *)fb->buf;
+    uint16_t *out = (uint16_t *)dst;
+    for (size_t y = 0; y < PHOTO_HEIGHT; ++y) {
+        size_t src_row = (PHOTO_HEIGHT - 1 - y) * PHOTO_WIDTH;
+        size_t dst_row = y * PHOTO_WIDTH;
+        for (size_t x = 0; x < PHOTO_WIDTH; ++x) {
+            out[dst_row + x] = __builtin_bswap16(src[src_row + (PHOTO_WIDTH - 1 - x)]);
+        }
+    }
+    return true;
+}
+
 static void success_timer_cb(lv_timer_t *timer)
 {
     lvgl_port_lock(0);
@@ -43,13 +63,7 @@ static void photo_timer_cb(lv_timer_t *timer)
     camera_fb_t *fb = esp_camera_fb_get();
     if (!fb) return;
 
-    if (g_preview_buf && g_photo_img) {
-        size_t pixel_count = fb->width * fb->height;
-        uint16_t *src = (uint16_t*)fb->buf;
-        uint16_t *dst = (uint16_t*)g_preview_buf;
-        for (size_t i = 0; i < pixel_count; i++) {
-            dst[i] = __builtin_bswap16(src[i]);
-        }
+    if (g_preview_buf && g_photo_img && copy_frame_flipped_rgb565(fb, g_preview_buf)) {
         lv_obj_invalidate(g_photo_img);
     }
 
@@ -77,10 +91,11 @@ static void photo_capture_cb(lv_event_t *e)
         return;
     }
 
-    uint16_t *src = (uint16_t*)fb->buf;
-    uint16_t *dst_swapped = (uint16_t*)swapped;
-    for (size_t i = 0; i < pixel_count; i++) {
-        dst_swapped[i] = __builtin_bswap16(src[i]);
+    if (!copy_frame_flipped_rgb565(fb, swapped)) {
+        heap_caps_free(swapped);
+        esp_camera_fb_return(fb);
+        ESP_LOGE(TAG, "拍照失败：只支持 320x240 RGB565 帧");
+        return;
     }
     esp_camera_fb_return(fb);
 
