@@ -109,10 +109,14 @@ void McpServer::AddCommonTools() {
                 Property("question", kPropertyTypeString)
             }),
             [camera](const PropertyList& properties) -> ReturnValue {
-                // Lower the priority to do the camera capture
-                TaskPriorityReset priority_reset(1);
+                bool captured = false;
+                {
+                    // Lower priority only while waiting for a camera frame.
+                    TaskPriorityReset priority_reset(1);
+                    captured = camera->Capture();
+                }
 
-                if (!camera->Capture()) {
+                if (!captured) {
                     throw std::runtime_error("Failed to capture photo");
                 }
                 auto question = properties["question"].value<std::string>();

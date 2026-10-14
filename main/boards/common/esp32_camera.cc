@@ -1,8 +1,10 @@
 #include "sdkconfig.h"
 
 #include <esp_heap_caps.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <esp_log.h>
 #include <img_converters.h>
 
@@ -13,9 +15,20 @@
 #include "mcp_server.h"
 #include "system_info.h"
 #include "jpg/image_to_jpeg.h"
-#include "esp_timer.h"
 
 #define TAG "Esp32Camera"
+
+static void log_camera_heap(const char *stage)
+{
+    ESP_LOGI(TAG,
+             "%s heap: internal free=%u largest=%u min=%u; PSRAM free=%u largest=%u",
+             stage,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+}
 
 Esp32Camera::Esp32Camera(const camera_config_t &config) {
     esp_err_t err = esp_camera_init(&config);
@@ -41,11 +54,6 @@ Esp32Camera::~Esp32Camera() {
             esp_camera_fb_return(current_fb_);
             current_fb_ = nullptr;
         }
-        if (encode_buf_) {
-            heap_caps_free(encode_buf_);
-            encode_buf_ = nullptr;
-            encode_buf_size_ = 0;
-        }
         esp_camera_deinit();
         streaming_on_ = false;
     }
@@ -57,10 +65,7 @@ void Esp32Camera::SetExplainUrl(const std::string &url, const std::string &token
 }
 
 bool Esp32Camera::Capture() {
-    if (encoder_thread_.joinable()) {
-        encoder_thread_.join();
-    }
-
+    log_camera_heap("Capture begin");
     if (!streaming_on_) {
         return false;
     }
@@ -77,40 +82,39 @@ bool Esp32Camera::Capture() {
         }
     }
 
-    // Prepare encode buffer for RGB565 format (with optional byte swapping)
+    // Rotate/swap the owned camera frame in place to avoid another full-frame buffer.
     if (current_fb_->format == PIXFORMAT_RGB565) {
-        size_t pixel_count = current_fb_->width * current_fb_->height;
-        size_t data_size = pixel_count * 2;
-
-        // Allocate or reallocate encode buffer if needed
-        if (encode_buf_size_ < data_size) {
-            if (encode_buf_) {
-                heap_caps_free(encode_buf_);
-            }
-            encode_buf_ = (uint8_t *)heap_caps_malloc(data_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (encode_buf_ == nullptr) {
-                ESP_LOGE(TAG, "Failed to allocate memory for encode buffer");
-                encode_buf_size_ = 0;
-                return false;
-            }
-            encode_buf_size_ = data_size;
+        const size_t pixel_count = (size_t)current_fb_->width * current_fb_->height;
+        const size_t data_size = pixel_count * sizeof(uint16_t);
+        if (current_fb_->len < data_size) {
+            ESP_LOGE(TAG, "RGB565 frame is too small: %u < %u",
+                     (unsigned)current_fb_->len, (unsigned)data_size);
+            esp_camera_fb_return(current_fb_);
+            current_fb_ = nullptr;
+            return false;
         }
 
-        // Copy data to encode buffer with optional byte swapping
-        uint16_t *src = (uint16_t *)current_fb_->buf;
-        uint16_t *dst = (uint16_t *)encode_buf_;
-        if (swap_bytes_enabled_) {
-            for (size_t i = 0; i < pixel_count; i++) {
-                dst[i] = __builtin_bswap16(src[i]);
+        uint16_t *pixels = (uint16_t *)current_fb_->buf;
+        if (rotate_capture_180_) {
+            for (size_t i = 0; i < pixel_count / 2; ++i) {
+                const uint16_t first = pixels[i];
+                const uint16_t last = pixels[pixel_count - 1 - i];
+                pixels[i] = swap_bytes_enabled_ ? __builtin_bswap16(last) : last;
+                pixels[pixel_count - 1 - i] = swap_bytes_enabled_ ? __builtin_bswap16(first) : first;
             }
-        } else {
-            memcpy(encode_buf_, current_fb_->buf, data_size);
+            if (swap_bytes_enabled_ && pixel_count % 2 != 0) {
+                pixels[pixel_count / 2] = __builtin_bswap16(pixels[pixel_count / 2]);
+            }
+        } else if (swap_bytes_enabled_) {
+            for (size_t i = 0; i < pixel_count; ++i) {
+                pixels[i] = __builtin_bswap16(pixels[i]);
+            }
         }
 
         // Allocate separate buffer for preview display
         uint8_t *preview_data = (uint8_t *)heap_caps_malloc(data_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (preview_data != nullptr) {
-            memcpy(preview_data, encode_buf_, data_size);
+            memcpy(preview_data, current_fb_->buf, data_size);
             auto display = dynamic_cast<LvglDisplay *>(Board::GetInstance().GetDisplay());
             if (display != nullptr) {
                 display->SetPreviewImage(std::make_unique<LvglAllocatedImage>(preview_data, data_size, current_fb_->width, current_fb_->height, current_fb_->width * 2, LV_COLOR_FORMAT_RGB565));
@@ -123,8 +127,10 @@ bool Esp32Camera::Capture() {
         ESP_LOGW(TAG, "JPEG capture success, len=%zu, but not supported for preview", current_fb_->len);
     }
 
-    ESP_LOGI(TAG, "Captured frame: %dx%d, len=%zu, format=%d",
-             current_fb_->width, current_fb_->height, current_fb_->len, current_fb_->format);
+    ESP_LOGI(TAG, "Captured frame: %dx%d, len=%u, format=%d",
+             current_fb_->width, current_fb_->height,
+             (unsigned)current_fb_->len, current_fb_->format);
+    log_camera_heap("Capture complete");
 
     return true;
 }
@@ -160,91 +166,90 @@ bool Esp32Camera::SetSwapBytes(bool enabled) {
     return true;
 }
 
+bool Esp32Camera::SetCaptureRotation180(bool enabled) {
+    rotate_capture_180_ = enabled;
+    return true;
+}
+
 std::string Esp32Camera::Explain(const std::string &question) {
+    if (current_fb_ == nullptr) {
+        throw std::runtime_error("No camera frame captured");
+    }
+    const uint16_t frame_width = current_fb_->width;
+    const uint16_t frame_height = current_fb_->height;
+
+    // Explain owns the captured frame and releases it on success and every error path.
+    auto release_frame = [this](void *) {
+        if (current_fb_) {
+            esp_camera_fb_return(current_fb_);
+            current_fb_ = nullptr;
+        }
+    };
+    std::unique_ptr<void, decltype(release_frame)> frame_guard(
+        this, release_frame);
+
     if (explain_url_.empty()) {
         throw std::runtime_error("Image explain URL or token is not set");
     }
 
-    if (current_fb_ == nullptr) {
-        throw std::runtime_error("No camera frame captured");
+    ESP_LOGI(TAG, "Starting image explain encoding: %ux%u",
+             (unsigned)frame_width, (unsigned)frame_height);
+    log_camera_heap("Before JPEG encoding");
+
+    v4l2_pix_fmt_t enc_fmt;
+    switch (current_fb_->format) {
+        case PIXFORMAT_RGB565:
+            enc_fmt = V4L2_PIX_FMT_RGB565;
+            break;
+        case PIXFORMAT_YUV422:
+            enc_fmt = V4L2_PIX_FMT_YUYV;
+            break;
+        case PIXFORMAT_YUV420:
+            enc_fmt = V4L2_PIX_FMT_YUV420;
+            break;
+        case PIXFORMAT_GRAYSCALE:
+            enc_fmt = V4L2_PIX_FMT_GREY;
+            break;
+        case PIXFORMAT_JPEG:
+            enc_fmt = V4L2_PIX_FMT_JPEG;
+            break;
+        case PIXFORMAT_RGB888:
+            enc_fmt = V4L2_PIX_FMT_RGB24;
+            break;
+        default:
+            ESP_LOGE(TAG, "Unsupported pixel format: %d", current_fb_->format);
+            throw std::runtime_error("Unsupported camera pixel format");
     }
 
-    // Create local JPEG queue
-    QueueHandle_t jpeg_queue = xQueueCreate(40, sizeof(JpegChunk));
-    if (jpeg_queue == nullptr) {
-        ESP_LOGE(TAG, "Failed to create JPEG queue");
-        throw std::runtime_error("Failed to create JPEG queue");
+    uint8_t *jpeg_src_buf = current_fb_->buf;
+    size_t jpeg_src_len = current_fb_->len;
+
+    uint8_t *jpeg_data = nullptr;
+    size_t jpeg_size = 0;
+    const bool encoded = image_to_jpeg(jpeg_src_buf, jpeg_src_len,
+        frame_width, frame_height, enc_fmt, 80, &jpeg_data, &jpeg_size);
+    auto free_jpeg = [](uint8_t *data) {
+        if (data) {
+            heap_caps_free(data);
+        }
+    };
+    std::unique_ptr<uint8_t, decltype(free_jpeg)> jpeg_guard(jpeg_data, free_jpeg);
+    if (!encoded || !jpeg_data || jpeg_size == 0) {
+        ESP_LOGE(TAG, "JPEG encoding failed");
+        throw std::runtime_error("Failed to encode image to JPEG");
     }
+    ESP_LOGI(TAG, "JPEG encoding complete: %u bytes", (unsigned)jpeg_size);
+    log_camera_heap("After JPEG encoding");
 
-    // Start encoding thread
-    encoder_thread_ = std::thread([this, jpeg_queue]() {
-        int64_t start_time = esp_timer_get_time();
-        uint16_t w = current_fb_->width;
-        uint16_t h = current_fb_->height;
-        v4l2_pix_fmt_t enc_fmt;
-        switch (current_fb_->format) {
-            case PIXFORMAT_RGB565:
-                enc_fmt = V4L2_PIX_FMT_RGB565;
-                break;
-            case PIXFORMAT_YUV422:
-                enc_fmt = V4L2_PIX_FMT_YUYV;  // YUV422 is actually YUYV format
-                break;
-            case PIXFORMAT_YUV420:
-                enc_fmt = V4L2_PIX_FMT_YUV420;
-                break;
-            case PIXFORMAT_GRAYSCALE:
-                enc_fmt = V4L2_PIX_FMT_GREY;
-                break;
-            case PIXFORMAT_JPEG:
-                enc_fmt = V4L2_PIX_FMT_JPEG;
-                break;
-            case PIXFORMAT_RGB888:
-                enc_fmt = V4L2_PIX_FMT_RGB24;
-                break;
-            default:
-                ESP_LOGE(TAG, "Unsupported pixel format: %d", current_fb_->format);
-                return;
-        }
-
-        // Use encode buffer for RGB565, otherwise use original frame buffer
-        uint8_t *jpeg_src_buf = current_fb_->buf;
-        size_t jpeg_src_len = current_fb_->len;
-        if (current_fb_->format == PIXFORMAT_RGB565 && encode_buf_ != nullptr) {
-            jpeg_src_buf = encode_buf_;
-            jpeg_src_len = encode_buf_size_;
-        }
-
-        bool ok = image_to_jpeg_cb(jpeg_src_buf, jpeg_src_len, w, h, enc_fmt, 80,
-            [](void* arg, size_t index, const void* data, size_t len) -> size_t {
-                auto jpeg_queue = static_cast<QueueHandle_t>(arg);
-                JpegChunk chunk = {.data = nullptr, .len = len};
-                if (index == 0 && data != nullptr && len > 0) {
-                    chunk.data = (uint8_t*)heap_caps_aligned_alloc(16, len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-                    if (chunk.data == nullptr) {
-                        ESP_LOGE(TAG, "Failed to allocate %zu bytes for JPEG chunk", len);
-                        chunk.len = 0;
-                    } else {
-                        memcpy(chunk.data, data, len);
-                    }
-                } else {
-                    chunk.len = 0;  // Sentinel or error
-                }
-                xQueueSend(jpeg_queue, &chunk, portMAX_DELAY);
-                return len;
-            }, jpeg_queue);
-
-        if (!ok) {
-            JpegChunk chunk = {.data = nullptr, .len = 0};
-            xQueueSend(jpeg_queue, &chunk, portMAX_DELAY);
-        }
-        int64_t end_time = esp_timer_get_time();
-        ESP_LOGI(TAG, "JPEG encoding time: %ld ms", int((end_time - start_time) / 1000));
-    });
+    // Encoding is complete; release the only camera framebuffer before networking.
+    if (current_fb_) {
+        esp_camera_fb_return(current_fb_);
+        current_fb_ = nullptr;
+    }
 
     auto network = Board::GetInstance().GetNetwork();
     auto http = network->CreateHttp(3);
     std::string boundary = "----ESP32_CAMERA_BOUNDARY";
-
     http->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
     http->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
     if (!explain_token_.empty()) {
@@ -254,77 +259,69 @@ std::string Esp32Camera::Explain(const std::string &question) {
     http->SetHeader("Transfer-Encoding", "chunked");
     if (!http->Open("POST", explain_url_)) {
         ESP_LOGE(TAG, "Failed to connect to explain URL");
-        encoder_thread_.join();
-        JpegChunk chunk;
-        while (xQueueReceive(jpeg_queue, &chunk, portMAX_DELAY) == pdPASS) {
-            if (chunk.data != nullptr) {
-                heap_caps_free(chunk.data);
-            } else {
-                break;
-            }
-        }
-        vQueueDelete(jpeg_queue);
         throw std::runtime_error("Failed to connect to explain URL");
     }
+    ESP_LOGI(TAG, "Image explain HTTP connection opened");
 
-    {
-        std::string question_field;
-        question_field += "--" + boundary + "\r\n";
-        question_field += "Content-Disposition: form-data; name=\"question\"\r\n";
-        question_field += "\r\n";
-        question_field += question + "\r\n";
-        http->Write(question_field.c_str(), question_field.size());
+    auto write_request_data = [&](const char *data, size_t size, const char *part) {
+        if (http->Write(data, size) <= 0) {
+            ESP_LOGE(TAG, "Failed to write image explain request %s", part);
+            return false;
+        }
+        return true;
+    };
+
+    std::string question_field = "--" + boundary + "\r\n";
+    question_field += "Content-Disposition: form-data; name=\"question\"\r\n\r\n";
+    question_field += question + "\r\n";
+    if (!write_request_data(question_field.c_str(), question_field.size(), "question field")) {
+        http->Close();
+        throw std::runtime_error("Failed to upload question field");
     }
-    {
-        std::string file_header;
-        file_header += "--" + boundary + "\r\n";
-        file_header += "Content-Disposition: form-data; name=\"file\"; filename=\"camera.jpg\"\r\n";
-        file_header += "Content-Type: image/jpeg\r\n";
-        file_header += "\r\n";
-        http->Write(file_header.c_str(), file_header.size());
+
+    std::string file_header = "--" + boundary + "\r\n";
+    file_header += "Content-Disposition: form-data; name=\"file\"; filename=\"camera.jpg\"\r\n";
+    file_header += "Content-Type: image/jpeg\r\n\r\n";
+    if (!write_request_data(file_header.c_str(), file_header.size(), "image header")) {
+        http->Close();
+        throw std::runtime_error("Failed to upload image header");
     }
 
     size_t total_sent = 0;
-    bool saw_terminator = false;
-    while (true) {
-        JpegChunk chunk;
-        if (xQueueReceive(jpeg_queue, &chunk, portMAX_DELAY) != pdPASS) {
-            ESP_LOGE(TAG, "Failed to receive JPEG chunk");
-            break;
+    constexpr size_t upload_chunk_size = 2048;
+    while (total_sent < jpeg_size) {
+        size_t chunk_size = std::min(upload_chunk_size, jpeg_size - total_sent);
+        if (!write_request_data(reinterpret_cast<const char *>(jpeg_data + total_sent),
+                                chunk_size, "JPEG data")) {
+            http->Close();
+            throw std::runtime_error("Failed to upload JPEG image");
         }
-        if (chunk.data == nullptr) {
-            saw_terminator = true;
-            break;
-        }
-        http->Write((const char *)chunk.data, chunk.len);
-        total_sent += chunk.len;
-        heap_caps_free(chunk.data);
+        total_sent += chunk_size;
     }
-    encoder_thread_.join();
-    vQueueDelete(jpeg_queue);
+    jpeg_guard.reset();
+    ESP_LOGI(TAG, "Image explain upload sent: %u JPEG bytes", (unsigned)total_sent);
 
-    if (!saw_terminator || total_sent == 0) {
-        ESP_LOGE(TAG, "JPEG encoder failed or produced empty output");
-        throw std::runtime_error("Failed to encode image to JPEG");
+    std::string multipart_footer = "\r\n--" + boundary + "--\r\n";
+    if (!write_request_data(multipart_footer.c_str(), multipart_footer.size(), "multipart footer") ||
+        !write_request_data("", 0, "end marker")) {
+        http->Close();
+        throw std::runtime_error("Failed to finish image explain upload");
     }
 
-    {
-        std::string multipart_footer;
-        multipart_footer += "\r\n--" + boundary + "--\r\n";
-        http->Write(multipart_footer.c_str(), multipart_footer.size());
-    }
-    http->Write("", 0);
-
-    if (http->GetStatusCode() != 200) {
-        ESP_LOGE(TAG, "Failed to upload photo, status code: %d", http->GetStatusCode());
+    ESP_LOGI(TAG, "Waiting for image explain HTTP response");
+    const int status_code = http->GetStatusCode();
+    ESP_LOGI(TAG, "Image explain HTTP response status: %d", status_code);
+    if (status_code != 200) {
+        http->Close();
         throw std::runtime_error("Failed to upload photo");
     }
 
     std::string result = http->ReadAll();
     http->Close();
+    ESP_LOGI(TAG, "Image explain response received: %u bytes", (unsigned)result.size());
 
     size_t remain_stack_size = uxTaskGetStackHighWaterMark(nullptr);
     ESP_LOGI(TAG, "Explain image size=%dx%d, compressed size=%d, remain stack size=%d, question=%s\n%s",
-             current_fb_->width, current_fb_->height, (int)total_sent, (int)remain_stack_size, question.c_str(), result.c_str());
+             frame_width, frame_height, (int)total_sent, (int)remain_stack_size, question.c_str(), result.c_str());
     return result;
 }

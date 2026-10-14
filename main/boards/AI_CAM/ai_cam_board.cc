@@ -266,6 +266,7 @@ public:
         if (camera_) {
             camera_->SetVFlip(false);
             camera_->SetHMirror(false);
+            camera_->SetCaptureRotation180(true);
         }
         // 初始化SD卡（拍照存储用）
         esp_err_t sd_ret = sdcard_init();
